@@ -12,8 +12,8 @@ fs={exists=function(k) return disk[k]~=nil end,
 textutils={serialize=copy,unserialize=copy,formatTime=function() return "12:00" end}
 local function nop() end
 local y
-colors={}
-term={getSize=function() return 51,19 end,isColor=function() return false end,
+colors={toBlit=function() return "0" end}
+term={getSize=function() return 51,19 end,isColor=function() return true end,blit=function(s,f,b) assert(#s==51 and #f==51 and #b==51); screen[y]=s end,
   setTextColor=nop,setBackgroundColor=nop,setCursorPos=function(_,row) y=row end,
   clearLine=function() screen[y]="" end,write=function(s) screen[y]=s end,clear=nop}
 local addr,req,broken
@@ -50,11 +50,14 @@ local function key(k) emit("key",k) end
 local function tick(n) for i=1,n do emit("timer",1) end end
 local g={network="mint",gaugeId="a",item="minecraft:iron_ingot",count=100,unit="ITEMS",stock=137}
 gauges[1]=g
+local function click(x,y) emit("mouse_click",1,x,y) end
 boot(); tick(3); assert(#orders==0)
-key("enter"); key("enter"); key("b"); emit("char","p")
+click(10,8); assert(screen[5]:find("iron_ingot"))
+click(6,9); click(5,5); click(46,1); click(40,15)
 tick(2)
 assert(#orders==1 and orders[1][2]==37 and orders[1][3]=="Lava")
-boot(); tick(10); assert(#orders==1)
+click(43,1); assert(screen[1]:find("PAUSED"))
+boot(); tick(10); assert(#orders==1 and screen[1]:find("LIVE"))
 g.stock=100; tick(3); g.stock=90; tick(3); assert(#orders==1)
 g.stock=250; g.waitingForNetwork=true; tick(3); assert(#orders==1)
 g.waitingForNetwork=false; gauges[2]=copy(g); tick(3); assert(#orders==1)
@@ -63,10 +66,45 @@ g.stock=186; tick(2); assert(#orders==3)
 g.stock=122; tick(2); assert(#orders==4 and orders[4][2]==22)
 g.stock=100; tick(2); g.count=0; tick(3); assert(#orders==4)
 g.count=2; g.unit="STACKS"; g.stock=130
-key("enter"); key("down"); key("down"); answer="Test"; key("enter"); key("b")
-answer="RUN"; emit("char","p"); tick(2)
+click(6,8); click(10,13); emit("paste","Test"); click(40,15); click(6,5)
+tick(2)
 assert(#orders==5 and orders[5][2]==2 and orders[5][3]=="Test")
 print(table.concat(screen,"\n"))
 g.stock=128; tick(2); g.stock=160; broken=true; tick(3)
-assert(screen[1]:find("PAUSED") and #orders==5)
+assert(screen[1]:find("LIVE") and #orders==5)
+broken=false; tick(4); assert(#orders==5)
+g.stock=128; tick(2); g.stock=130; tick(2); assert(#orders==6)
+for i=2,20 do
+  local t=copy(g); t.gaugeId=tostring(i); t.item="test:item_"..i; gauges[i]=t
+end
+tick(2); click(46,17); assert(screen[17]:find("2 / 3"))
+click(9,8); assert(screen[5]:find("test:item_"))
+click(6,11); click(33,12); click(40,15); assert(screen[11]:find("192"))
+click(24,3); assert(screen[5]:find("DISPOSAL"))
+click(7,8); emit("char","0"); click(40,15); assert(screen[8]:find("Enter"))
+click(6,15); click(46,3); assert(screen[5]:find("RECENT"))
+click(4,3); click(45,5); assert(screen[5]:find("Enabled"))
+click(46,19); click(40,15); assert(coroutine.status(co)=="dead")
+boot(); assert(screen[1]:find("LIVE"))
 print("OK")
+
+-- Verify the installer runs the downloaded build and protects unrelated startups.
+local program=assert(io.open("overflow.lua")):read("*a")
+fs.isDir=function() return false end
+fs.open=function(k)
+  return {readLine=function() return disk[k]:match("[^\n]+") end,
+    write=function(s) disk[k]=s end,close=nop}
+end
+os.epoch=function() return 123 end
+http={get=function() return {readAll=function() return program end,close=nop} end}
+local launches=0
+shell={run=function(path) assert(path=="/startup.lua" and disk[path]==program); launches=launches+1 end}
+printError=nop
+disk["/startup.lua"]="other"
+dofile("install.lua")
+assert(launches==0 and disk["/startup.lua"]=="other")
+disk["/startup.lua"]=nil
+dofile("install.lua")
+dofile("install.lua")
+assert(launches==2 and disk["/.mint-startup-123.bak"]==program)
+print("Installer OK")

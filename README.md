@@ -4,18 +4,21 @@ A CC:Tweaked terminal for sending surplus items through Create 6. A gauge at 137
 
 ## Install
 
-    wget https://raw.githubusercontent.com/levisnakes/cc-mint-overflow/main/overflow.lua overflow.lua
-    overflow
+    wget run https://raw.githubusercontent.com/levisnakes/cc-mint-overflow/main/install.lua
 
-Use a normal or advanced computer. For automatic startup on a dedicated machine with no existing startup script, run `copy overflow.lua startup.lua`. Live mode survives reboots. Q pauses and exits. Settings, pending orders and the last 30 events live in `/.mint-overflow`.
+Run once from the shell on an **Advanced Computer** for mouse controls. The installer writes /startup.lua and opens it immediately. It backs up a prior Mint Overflow startup when upgrading and leaves unrelated startup scripts alone. An old overflow.lua can stay on disk. Run only one instance.
+
+First use: enable the gauges you want, click Start and confirm. Every subsequent boot resumes automatically, even after Pause or Exit. Disable an individual gauge to keep it off across boots. Changing devices or resetting the network requires Start again. Settings, pending requests and history persist in /.mint-overflow. The computer and logistics blocks must be loaded and running.
 
 ## Wire it
 
 1. Attach the Factory Controller and a **dedicated Redstone Requester** directly or via enabled wired modems. Link the requester to the same Create logistics network as the gauges. The computer cannot verify the requester's Create network. Keep external redstone off this requester because it retains the last order.
 2. Set a receiving Package Frogport's address to **Lava** on your package route. Unpack with a packager into a separate inventory outside the counted storage network. Test with a chest first. Only connect the output to the lava disposal chute once the right items arrive. Check for wildcard routes that could intercept packages.
-3. S opens settings. Enter cycles available devices or changes the default address, scan interval or batch cap. First start pins the selected peripheral names. The first enabled gauge pins the Create network. Resetting that network disables all rules.
-4. Select an item with arrows and Enter or click its row. Enable overflow. Keep follows the gauge's configured count unless you enter an item amount. For STACKS set the actual stack size (default 64). A blank override restores the default. Check the destination and any custom batch cap. Changes pause automation.
-5. B goes back. P then RUN starts, P pauses. L shows recent requests. Start with one cheap item. Example: use a gauge set to 100 items, stock 103 and check for three at the receiver.
+3. **Settings** lets you select devices, change the default address, scan interval and batch cap. Start pins the connected devices. Enabling the first gauge pins the network. Resetting the network disables all gauges.
+4. **Gauges** lets you filter, page through items and open a gauge. Click Overflow to enable it. Keep follows the gauge's configured count unless you enter a fixed amount. For STACKS set the actual stack size (default 64). Click Default in an editor to remove an override. Changes apply immediately. Pause before changing a live route.
+5. **History** shows requests and observed stock changes. Start with a cheap item. Set a gauge to 100, stock 103 and check for three at the receiver.
+
+Keyboard controls on regular computers include arrows and Enter to select, B to return, S for settings, L for history, F to filter, P to start or pause, Tab to cancel a dialog and Q to exit. Type to replace an editor value.
 
 ## Limits
 
