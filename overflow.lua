@@ -67,12 +67,42 @@ local function send(r)
   call("setRequest",{name=r.g.item,count=n})
   if call("getAddress")~=r.address then error("Address mismatch") end
   -- Reserve before triggering. A lost connection may hide a successful request.
-  cfg.pending[r.g.item]={goal=r.stock-n,key=r.key}
+  cfg.pending[r.g.item]={goal=r.stock-n,key=r.key,before=r.stock,peak=r.stock}
   log("Try "..n.." "..r.name.." > "..r.address)
   save()
   call("request")
   r.state="WAIT DROP"
   last=r.key
+end
+
+-- Start the grace period from a healthy observation, never from offline time.
+local observed=setmetatable({}, {__mode="k"})
+local function settled(r,p,dispatch)
+  if r.stock<=p.goal then return "Stock fell" end
+  if not requester or not dispatch then return end
+  local now=os.clock()
+  local o=observed[p]
+  if not o then
+    o={since=now,changed=false}
+    observed[p]=o
+  end
+  -- New input seen before the withdrawal raises the expected final stock.
+  if p.before then
+    if r.stock>p.peak then
+      p.peak=r.stock
+      save()
+    end
+    if p.peak-r.stock>=p.before-p.goal then return "Stock fell" end
+    if r.stock~=p.before or p.peak>p.before then o.changed=true end
+  else
+    -- The original version only stored the goal. Recheck once on upgrade.
+    o.changed=true
+  end
+  if o.changed then
+    local left=math.ceil(15-(now-o.since))
+    if left<=0 then return "Rechecked" end
+    r.state="CHECK "..left.."s"
+  end
 end
 
 local function scan(dispatch)
@@ -93,9 +123,10 @@ local function scan(dispatch)
     if seen[g.item] then
       local r=describe(g,seen[g.item]>1,info.redstonePowered)
       local p=cfg.pending[g.item]
-      if r.state=="WAIT DROP" and p.key==r.key and r.stock<=p.goal then
+      local reason=r.state=="WAIT DROP" and p.key==r.key and settled(r,p,dispatch)
+      if reason then
         cfg.pending[g.item]=nil
-        log("Stock fell: "..r.name.." "..r.stock)
+        log(reason..": "..r.name.." "..r.stock)
         save()
         r=describe(g,false,info.redstonePowered)
       end
@@ -271,7 +302,7 @@ local function detail(r)
   local p=cfg.pending[g.item]
   if p then
     button(w-13,7,12,"Clear wait",function()
-      confirm("Release pending order?","Check route first. Waiting for <= "..p.goal,"Release",function()
+      confirm("Release pending order?","Check the route for outstanding orders.","Release",function()
         if cfg.pending[g.item]==p then cfg.pending[g.item]=nil; log("Released "..r.name); changed() end
       end)
     end,C.orange,C.black)
@@ -321,7 +352,7 @@ local function stock()
       local bg=i==index and C.blue or C.black
       button(2,7+j,w-2,"",function() open(i) end,bg)
       columns(7+j,(i==index and ">" or " ")..r.name,r.stock,r.keep,r.state,bg,
-        r.state=="WAIT DROP" and C.orange or r.ready and C.lime or C.lightGray)
+        cfg.pending[r.g.item] and C.orange or r.ready and C.lime or C.lightGray)
     end
   end
   if #visible==0 then

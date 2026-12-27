@@ -47,7 +47,9 @@ local function boot()
   emit()
 end
 local function key(k) emit("key",k) end
-local function tick(n) for i=1,n do emit("timer",1) end end
+local now=0
+os.clock=function() return now end
+local function tick(n) for i=1,n do now=now+3; emit("timer",1) end end
 local g={network="mint",gaugeId="a",item="minecraft:iron_ingot",count=100,unit="ITEMS",stock=137}
 gauges[1]=g
 local function click(x,y) emit("mouse_click",1,x,y) end
@@ -74,6 +76,27 @@ g.stock=128; tick(2); g.stock=160; broken=true; tick(3)
 assert(screen[1]:find("LIVE") and #orders==5)
 broken=false; tick(4); assert(#orders==5)
 g.stock=128; tick(2); g.stock=130; tick(2); assert(#orders==6)
+-- Wheat seeds: reserve 64 at 320, then 9 new seeds mask the removal.
+g.stock=128; tick(2)
+g.item="minecraft:wheat_seeds"; g.count=256; g.unit="ITEMS"; g.stock=320
+tick(2); click(8,8); click(5,9); click(5,5); tick(2)
+assert(#orders==7 and orders[7][2]==64)
+g.stock=265; tick(4); assert(#orders==7 and screen[8]:find("CHECK"))
+tick(2); assert(#orders==8 and orders[8][2]==9)
+tick(100); assert(#orders==8) -- unchanged stock never creates a retry loop
+g.stock=256; tick(2)
+g.stock=320; tick(2); assert(#orders==9)
+g.stock=329; tick(1); boot(); g.stock=265; tick(2)
+assert(#orders==10 and orders[10][2]==9) -- visible input before withdrawal
+g.stock=275; tick(7); assert(#orders==11 and orders[11][2]==19)
+g.stock=256; tick(2); assert(#orders==11)
+local state=disk["/.mint-overflow"]
+state.pending[g.item]={goal=256,key="mint/a/minecraft:wheat_seeds"}
+g.stock=265; boot(); tick(5); assert(#orders==11)
+tick(2); assert(#orders==12 and orders[12][2]==9)
+g.stock=256; tick(2)
+print("Wheat seed tests OK")
+g.item="minecraft:iron_ingot"; g.unit="STACKS"; g.count=2; g.stock=128
 for i=2,20 do
   local t=copy(g); t.gaugeId=tostring(i); t.item="test:item_"..i; gauges[i]=t
 end
