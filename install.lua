@@ -1,6 +1,6 @@
 -- Mint Overflow installer for CC:Tweaked
 local path="/startup.lua"
-local url="https://raw.githubusercontent.com/levisnakes/cc-mint-overflow/main/overflow.lua"
+local url="https://raw.githubusercontent.com/levisnakes/cc-mint-overflow/b6e4d30d9c05abbb3c3671c6bc62f434dfb73911/overflow.lua"
 local marker="-- Mint Overflow | CC:Tweaked, Create 6 and Create Factory Controller"
 if fs.exists("/startup") or fs.isDir(path) then
   printError("Existing startup found. Left unchanged.")
