@@ -32,7 +32,12 @@ peripheral={getNames=function() return {"factory_controller","Create_RedstoneReq
     else error(m) end
   end}
 keys=setmetatable({},{__index=function(_,k) return k end})
-os.startTimer=function() return 1 end
+local nextId=1
+os.startTimer=function(seconds)
+  if seconds==3 then return 1 end
+  nextId=nextId+1
+  return nextId
+end
 os.cancelTimer=nop
 os.pullEvent=coroutine.yield
 local answer="RUN"
@@ -48,7 +53,7 @@ local function boot()
 end
 local function key(k) emit("key",k) end
 local now=0
-os.clock=function() return now end
+os.epoch=function() return now*1000 end
 local function tick(n) for i=1,n do now=now+3; emit("timer",1) end end
 local g={network="mint",gaugeId="a",item="minecraft:iron_ingot",count=100,unit="ITEMS",stock=137}
 gauges[1]=g
@@ -59,7 +64,7 @@ click(6,9); click(5,5); click(46,1); click(40,15)
 tick(2)
 assert(#orders==1 and orders[1][2]==37 and orders[1][3]=="Lava")
 click(43,1); assert(screen[1]:find("PAUSED"))
-boot(); tick(10); assert(#orders==1 and screen[1]:find("LIVE"))
+boot(); tick(3); assert(#orders==1 and screen[1]:find("LIVE"))
 g.stock=100; tick(3); g.stock=90; tick(3); assert(#orders==1)
 g.stock=250; g.waitingForNetwork=true; tick(3); assert(#orders==1)
 g.waitingForNetwork=false; gauges[2]=copy(g); tick(3); assert(#orders==1)
@@ -74,26 +79,34 @@ assert(#orders==5 and orders[5][2]==2 and orders[5][3]=="Test")
 print(table.concat(screen,"\n"))
 g.stock=128; tick(2); g.stock=160; broken=true; tick(3)
 assert(screen[1]:find("LIVE") and #orders==5)
-broken=false; tick(4); assert(#orders==5)
+broken=false; tick(2); assert(#orders==5)
 g.stock=128; tick(2); g.stock=130; tick(2); assert(#orders==6)
 -- Wheat seeds: reserve 64 at 320, then 9 new seeds mask the removal.
 g.stock=128; tick(2)
 g.item="minecraft:wheat_seeds"; g.count=256; g.unit="ITEMS"; g.stock=320
 tick(2); click(8,8); click(5,9); click(5,5); tick(2)
 assert(#orders==7 and orders[7][2]==64)
-g.stock=265; tick(4); assert(#orders==7 and screen[8]:find("CHECK"))
+g.stock=265; tick(2); assert(#orders==7 and screen[8]:find("WAIT"))
 tick(2); assert(#orders==8 and orders[8][2]==9)
-tick(100); assert(#orders==8) -- unchanged stock never creates a retry loop
+-- No change. Release at exactly ten seconds even between scans.
+local timeout=nextId
+local p=disk["/.mint-overflow"].pending[g.item]
+now=p.untilMs/1000-1; emit("timer",1)
+assert(#orders==8 and screen[8]:find("WAIT 1s"))
+now=now+1; emit("timer",timeout)
+assert(not disk["/.mint-overflow"].pending[g.item] and not screen[8]:find("WAIT"))
+tick(1); assert(#orders==9 and orders[9][2]==9)
+
 g.stock=256; tick(2)
-g.stock=320; tick(2); assert(#orders==9)
+g.stock=320; tick(2); assert(#orders==10)
 g.stock=329; tick(1); boot(); g.stock=265; tick(2)
-assert(#orders==10 and orders[10][2]==9) -- visible input before withdrawal
-g.stock=275; tick(7); assert(#orders==11 and orders[11][2]==19)
-g.stock=256; tick(2); assert(#orders==11)
+assert(#orders==11 and orders[11][2]==9) -- visible input before withdrawal
+g.stock=275; tick(5); assert(#orders==12 and orders[12][2]==19)
+g.stock=256; tick(2); assert(#orders==12)
 local state=disk["/.mint-overflow"]
 state.pending[g.item]={goal=256,key="mint/a/minecraft:wheat_seeds"}
-g.stock=265; boot(); tick(5); assert(#orders==11)
-tick(2); assert(#orders==12 and orders[12][2]==9)
+g.stock=265; boot(); tick(3); assert(#orders==12)
+tick(2); assert(#orders==13 and orders[13][2]==9)
 g.stock=256; tick(2)
 print("Wheat seed tests OK")
 g.item="minecraft:iron_ingot"; g.unit="STACKS"; g.count=2; g.stock=128

@@ -57,6 +57,28 @@ local function describe(g, duplicate, powered)
   return r
 end
 
+local alarms={}
+local function arm(p)
+  local now=os.epoch("utc")
+  p.untilMs=p.untilMs or now+10000
+  local delay=math.max(0,math.min(10,(p.untilMs-now)/1000))
+  alarms[os.startTimer(delay)]=p
+end
+for _,p in pairs(cfg.pending) do arm(p) end
+local function expire(alarm)
+  local now=os.epoch("utc")
+  local dirty=false
+  for item,p in pairs(cfg.pending) do
+    if p==alarm or now>=p.untilMs then
+      cfg.pending[item]=nil
+      log("Assumed done: "..item)
+      dirty=true
+    end
+  end
+  if dirty then save() end
+  return dirty
+end
+
 local function send(r)
   local n=math.min(r.extra,r.rule.batch or cfg.batch)
   local function call(method,...)
@@ -68,44 +90,25 @@ local function send(r)
   if call("getAddress")~=r.address then error("Address mismatch") end
   -- Reserve before triggering. A lost connection may hide a successful request.
   cfg.pending[r.g.item]={goal=r.stock-n,key=r.key,before=r.stock,peak=r.stock}
+  arm(cfg.pending[r.g.item])
   log("Try "..n.." "..r.name.." > "..r.address)
   save()
   call("request")
-  r.state="WAIT DROP"
+  r.state="WAIT 10s"
   last=r.key
 end
 
--- Start the grace period from a healthy observation, never from offline time.
-local observed=setmetatable({}, {__mode="k"})
-local function settled(r,p,dispatch)
+local function settled(r,p)
   if r.stock<=p.goal then return "Stock fell" end
-  if not requester or not dispatch then return end
-  local now=os.clock()
-  local o=observed[p]
-  if not o then
-    o={since=now,changed=false}
-    observed[p]=o
-  end
-  -- New input seen before the withdrawal raises the expected final stock.
   if p.before then
-    if r.stock>p.peak then
-      p.peak=r.stock
-      save()
-    end
+    if r.stock>p.peak then p.peak=r.stock; save() end
     if p.peak-r.stock>=p.before-p.goal then return "Stock fell" end
-    if r.stock~=p.before or p.peak>p.before then o.changed=true end
-  else
-    -- The original version only stored the goal. Recheck once on upgrade.
-    o.changed=true
   end
-  if o.changed then
-    local left=math.ceil(15-(now-o.since))
-    if left<=0 then return "Rechecked" end
-    r.state="CHECK "..left.."s"
-  end
+  r.state="WAIT "..math.max(0,math.ceil((p.untilMs-os.epoch("utc"))/1000)).."s"
 end
 
 local function scan(dispatch)
+  expire()
   local old=rows[selected] and rows[selected].key
   rows={}
   controller=device("factory_controller",cfg.controller)
@@ -123,7 +126,7 @@ local function scan(dispatch)
     if seen[g.item] then
       local r=describe(g,seen[g.item]>1,info.redstonePowered)
       local p=cfg.pending[g.item]
-      local reason=r.state=="WAIT DROP" and p.key==r.key and settled(r,p,dispatch)
+      local reason=r.state=="WAIT DROP" and p.key==r.key and settled(r,p)
       if reason then
         cfg.pending[g.item]=nil
         log(reason..": "..r.name.." "..r.stock)
@@ -464,6 +467,10 @@ while active do
   local e,b,x,y=os.pullEvent()
   if e=="timer" and b==timer then
     refresh(true); timer=os.startTimer(cfg.seconds)
+  elseif e=="timer" and alarms[b] then
+    local p=alarms[b]
+    alarms[b]=nil
+    if expire(p) then refresh(false) end
   elseif e=="peripheral" or e=="peripheral_detach" then
     previous={}; refresh(false)
   elseif e=="term_resize" then cache={}
